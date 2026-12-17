@@ -3,76 +3,85 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Studio - 户型设计</title>
+<title>AI Studio 户型设计</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:Arial,sans-serif;background:#f3f5f8;color:#222}
+body{margin:0;background:#f2f4f8;font-family:Arial;color:#222}
 header{background:#202b3c;color:white;padding:16px;font-size:20px}
-main{padding:14px;max-width:900px;margin:auto}
-.panel{background:white;padding:14px;border-radius:12px;margin-bottom:14px}
-h3{margin:0 0 12px}
-input,button{padding:11px;border-radius:8px;border:1px solid #ccc;font-size:15px}
-input{width:90px}
-button{background:#2868d7;color:white;border:0;margin:4px 2px}
-button.secondary{background:#687386}
-button.danger{background:#d94b4b}
-#board{width:100%;height:440px;background:white;border:1px solid #ddd;border-radius:10px;touch-action:none}
+main{padding:12px;max-width:900px;margin:auto}
+.panel{background:white;padding:14px;border-radius:12px;margin-bottom:12px}
+button{border:0;border-radius:8px;padding:11px;margin:4px;background:#2868d7;color:white}
+button.active{background:#102e60}
+input{width:75px;padding:8px}
+canvas{width:100%;height:440px;border:1px solid #ddd;border-radius:8px;touch-action:none}
 .note{font-size:13px;color:#777;line-height:1.6}
-#rooms{font-size:14px;line-height:1.8}
 </style>
 </head>
 <body>
-
-<header>AI Studio · 户型设计</header>
-
+<header>AI Studio · 户型设计 V2</header>
 <main>
+
 <div class="panel">
-<h3>添加房间</h3>
-<label>名称 <input id="name" value="卧室"></label>
-<label>宽度(m) <input id="width" type="number" value="4" min="1" max="12"></label>
-<label>长度(m) <input id="height" type="number" value="3" min="1" max="12"></label>
-<br>
-<button onclick="addRoom()">＋ 添加房间</button>
-<button class="secondary" onclick="deleteRoom()">删除选中</button>
-<button class="danger" onclick="clearRooms()">清空户型</button>
-<p class="note">房间尺寸以米为单位。添加后可以在下方画布中拖动房间。</p>
+<h3>绘图工具</h3>
+<button onclick="setMode('wall')" id="wall">绘制墙体</button>
+<button onclick="setMode('door')" id="door">添加门</button>
+<button onclick="setMode('window')" id="window">添加窗户</button>
+<button onclick="setMode('select')" id="select" class="active">选择/移动</button>
+<button onclick="removeItem()">删除选中</button>
+<p class="note">先选择工具，再在画布上拖动绘制墙体、门或窗户。</p>
 </div>
 
 <div class="panel">
-<h3>户型平面图</h3>
+<h3>尺寸设置</h3>
+<label>墙体长度 <input id="length" type="number" value="3" min="0.5" max="15"> 米</label>
+<label>墙体厚度 <input id="thick" type="number" value="0.15" min="0.05" max="1"> 米</label>
+</div>
+
+<div class="panel">
+<h3>户型画布</h3>
 <canvas id="board"></canvas>
-<p class="note">操作方法：点击房间选中，按住并拖动可以调整位置。</p>
+<p class="note">蓝色为墙体，棕色为门，绿色为窗户。拖动可以调整位置。</p>
 </div>
 
 <div class="panel">
-<h3>房间列表</h3>
-<div id="rooms">尚未添加房间</div>
+<h3>设计信息</h3>
+<div id="info">尚未添加元素</div>
+<button onclick="clearAll()">清空画布</button>
 </div>
-</main>
 
+</main>
 <script>
 const canvas=document.getElementById("board");
 const ctx=canvas.getContext("2d");
-let rooms=[];
+let items=[];
+let mode="select";
 let selected=-1;
+let start=null;
 let dragging=false;
-let offsetX=0,offsetY=0;
+let previous=null;
 const scale=35;
 
 function resize(){
  const rect=canvas.getBoundingClientRect();
- const dpr=window.devicePixelRatio||1;
+ const dpr=devicePixelRatio||1;
  canvas.width=rect.width*dpr;
  canvas.height=rect.height*dpr;
  ctx.setTransform(dpr,0,0,dpr,0,0);
  draw();
 }
 
+function setMode(m){
+ mode=m;
+ document.querySelectorAll("button").forEach(b=>b.classList.remove("active"));
+ document.getElementById(m).classList.add("active");
+ selected=-1;
+ draw();
+}
+
 function draw(){
- const w=canvas.clientWidth,h=canvas.clientHeight;
+ let w=canvas.clientWidth,h=canvas.clientHeight;
  ctx.clearRect(0,0,w,h);
 
- // 网格
  ctx.strokeStyle="#e8edf2";
  ctx.lineWidth=1;
  for(let x=0;x<w;x+=scale){
@@ -82,121 +91,34 @@ function draw(){
   ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke();
  }
 
- rooms.forEach((r,i)=>{
-  const x=r.x,y=r.y,ww=r.w*scale,hh=r.h*scale;
-  ctx.fillStyle=i===selected?"#c9dcff":"#e8f0fa";
-  ctx.fillRect(x,y,ww,hh);
-  ctx.strokeStyle=i===selected?"#1765d1":"#34495e";
-  ctx.lineWidth=3;
-  ctx.strokeRect(x,y,ww,hh);
+ items.forEach((a,i)=>{
+  ctx.lineWidth=i===selected?9:6;
+  ctx.lineCap="round";
 
-  ctx.fillStyle="#172b4d";
-  ctx.textAlign="center";
-  ctx.font="bold 15px Arial";
-  ctx.fillText(r.name,x+ww/2,y+hh/2-5);
-  ctx.font="12px Arial";
-  ctx.fillText(r.w+"m × "+r.h+"m",x+ww/2,y+hh/2+15);
- });
-}
-
-function addRoom(){
- const name=document.getElementById("name").value||"房间";
- const w=Number(document.getElementById("width").value);
- const h=Number(document.getElementById("height").value);
-
- if(!w||!h||w<1||h<1||w>12||h>12){
-  alert("请输入 1 到 12 米之间的尺寸");
-  return;
- }
-
- rooms.push({
-  name,w,h,
-  x:30+(rooms.length%3)*55,
-  y:30+rooms.length*25
- });
- selected=rooms.length-1;
- draw();
- updateList();
- save();
-}
-
-function deleteRoom(){
- if(selected<0)return;
- rooms.splice(selected,1);
- selected=-1;
- draw();updateList();save();
-}
-
-function clearRooms(){
- if(!confirm("确定清空所有房间吗？"))return;
- rooms=[];
- selected=-1;
- draw();updateList();save();
-}
-
-function updateList(){
- const box=document.getElementById("rooms");
- if(!rooms.length){
-  box.innerText="尚未添加房间";
-  return;
- }
- box.innerHTML=rooms.map((r,i)=>
-  `<div>${i+1}. ${r.name}：${r.w}m × ${r.h}m
-  ${i===selected?"（已选中）":""}</div>`
- ).join("");
-}
-
-function getPos(e){
- const rect=canvas.getBoundingClientRect();
- return {x:e.clientX-rect.left,y:e.clientY-rect.top};
-}
-
-canvas.addEventListener("pointerdown",e=>{
- const p=getPos(e);
- selected=-1;
- for(let i=rooms.length-1;i>=0;i--){
-  const r=rooms[i];
-  if(p.x>=r.x&&p.x<=r.x+r.w*scale&&
-     p.y>=r.y&&p.y<=r.y+r.h*scale){
-   selected=i;
-   offsetX=p.x-r.x;
-   offsetY=p.y-r.y;
-   dragging=true;
-   canvas.setPointerCapture(e.pointerId);
-   break;
+  if(a.type==="wall"){
+   ctx.strokeStyle="#2868d7";
+   ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(a.x2,a.y2);ctx.stroke();
   }
- }
- draw();updateList();
-});
 
-canvas.addEventListener("pointermove",e=>{
- if(!dragging||selected<0)return;
- const p=getPos(e);
- const r=rooms[selected];
- r.x=Math.max(0,Math.min(canvas.clientWidth-r.w*scale,p.x-offsetX));
- r.y=Math.max(0,Math.min(canvas.clientHeight-r.h*scale,p.y-offsetY));
- draw();
-});
+  if(a.type==="door"){
+   ctx.strokeStyle="#a66a32";
+   ctx.lineWidth=8;
+   ctx.beginPath();ctx.moveTo(a.x-15,a.y);ctx.lineTo(a.x+15,a.y);ctx.stroke();
+   ctx.fillStyle="#a66a32";
+   ctx.font="12px Arial";
+   ctx.fillText("门",a.x+18,a.y+4);
+  }
 
-canvas.addEventListener("pointerup",()=>{
- dragging=false;save();
-});
-
-function save(){
- localStorage.setItem("aiStudioRooms",JSON.stringify(rooms));
+  if(a.type==="window"){
+   ctx.strokeStyle="#1aaf76";
+   ctx.lineWidth=8;
+   ctx.beginPath();ctx.moveTo(a.x-18,a.y);ctx.lineTo(a.x+18,a.y);ctx.stroke();
+   ctx.fillStyle="#1aaf76";
+   ctx.font="12px Arial";
+   ctx.fillText("窗",a.x+22,a.y+4);
+  }
+ });
 }
 
-function load(){
- try{
-  rooms=JSON.parse(localStorage.getItem("aiStudioRooms"))||[];
- }catch(e){rooms=[]}
- updateList();
-}
-
-window.addEventListener("resize",resize);
-load();
-resize();
-</script>
-
-</body>
-</html>
+function pos(e){
+ let
